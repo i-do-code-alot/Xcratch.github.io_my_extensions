@@ -1,5 +1,8 @@
+
 const EXTENSION_ID = 'xcxStaticScreenGenerator';
 const EXTENSION_NAME = 'Static Screen Generator';
+
+const EXTENSION_URL = 'https://raw.githubusercontent.com/i-do-code-alot/Xcratch.github.io_my_extensions/94b6bdd808a7b0e81f841656a3e7fe7bce732522/staticscreengenerator.mjs';
 
 const DEFAULT_WIDTH = 480;
 const DEFAULT_HEIGHT = 360;
@@ -15,9 +18,11 @@ class ExtensionBlocks {
         this.pixelSize = 1;
 
         this.timer = null;
+
+        this.targetId = null;
         this.staticCostumeIndex = -1;
         this.originalCostumeIndex = -1;
-        this.targetId = null;
+
         this.staticCanvas = null;
         this.staticContext = null;
     }
@@ -26,6 +31,7 @@ class ExtensionBlocks {
         return {
             id: EXTENSION_ID,
             name: EXTENSION_NAME,
+
             color1: '#555555',
             color2: '#333333',
             color3: '#222222',
@@ -110,6 +116,7 @@ class ExtensionBlocks {
         };
     }
 
+    // Gets the currently selected sprite.
     getTarget() {
         const target = this.runtime.getEditingTarget();
 
@@ -120,34 +127,27 @@ class ExtensionBlocks {
         return target;
     }
 
-    setWidth(args) {
-        this.width = this.clamp(Math.round(Number(args.WIDTH)), 1, 480);
-    }
-
-    setHeight(args) {
-        this.height = this.clamp(Math.round(Number(args.HEIGHT)), 1, 360);
-    }
-
-    setSpeed(args) {
-        this.speed = this.clamp(Number(args.SPEED), 1, 10000);
-
-        if (this.timer !== null) {
-            this.stopStatic();
-            this.startStatic();
+    // Gets the sprite currently being animated.
+    getAnimatedTarget() {
+        if (!this.targetId) {
+            return null;
         }
-    }
 
-    setDensity(args) {
-        this.density = this.clamp(Number(args.DENSITY), 0, 100);
-    }
+        if (typeof this.runtime.getTargetById === 'function') {
+            const target = this.runtime.getTargetById(this.targetId);
 
-    setPixelSize(args) {
-        this.pixelSize = this.clamp(Math.round(Number(args.SIZE)), 1, 100);
-    }
+            if (target && !target.isStage) {
+                return target;
+            }
+        }
 
-    setFullscreen() {
-        this.width = DEFAULT_WIDTH;
-        this.height = DEFAULT_HEIGHT;
+        if (Array.isArray(this.runtime.targets)) {
+            return this.runtime.targets.find(
+                target => target.id === this.targetId && !target.isStage
+            ) || null;
+        }
+
+        return null;
     }
 
     clamp(value, minimum, maximum) {
@@ -158,44 +158,115 @@ class ExtensionBlocks {
         return Math.max(minimum, Math.min(maximum, value));
     }
 
-    createCanvas() {
-        this.staticCanvas = document.createElement('canvas');
-        this.staticCanvas.width = this.width;
-        this.staticCanvas.height = this.height;
-
-        this.staticContext = this.staticCanvas.getContext('2d', {
-            willReadFrequently: true
-        });
+    setWidth(args) {
+        this.width = this.clamp(
+            Math.round(Number(args.WIDTH)),
+            1,
+            DEFAULT_WIDTH
+        );
     }
 
-    drawStatic() {
-        if (!this.staticCanvas || !this.staticContext) {
-            this.createCanvas();
-        }
+    setHeight(args) {
+        this.height = this.clamp(
+            Math.round(Number(args.HEIGHT)),
+            1,
+            DEFAULT_HEIGHT
+        );
+    }
 
-        const context = this.staticContext;
-        const width = this.width;
-        const height = this.height;
-        const size = this.pixelSize;
+    setSpeed(args) {
+        this.speed = this.clamp(
+            Number(args.SPEED),
+            1,
+            10000
+        );
 
-        context.fillStyle = '#000000';
-        context.fillRect(0, 0, width, height);
+        if (this.timer !== null) {
+            const target = this.getAnimatedTarget();
 
-        for (let y = 0; y < height; y += size) {
-            for (let x = 0; x < width; x += size) {
-                const white = Math.random() * 100 < this.density;
+            this.stopStatic();
 
-                context.fillStyle = white ? '#FFFFFF' : '#000000';
-                context.fillRect(
-                    x,
-                    y,
-                    Math.min(size, width - x),
-                    Math.min(size, height - y)
-                );
+            if (target) {
+                this.startTimer();
             }
         }
     }
 
+    setDensity(args) {
+        this.density = this.clamp(
+            Number(args.DENSITY),
+            0,
+            100
+        );
+    }
+
+    setPixelSize(args) {
+        this.pixelSize = this.clamp(
+            Math.round(Number(args.SIZE)),
+            1,
+            100
+        );
+    }
+
+    setFullscreen() {
+        this.width = DEFAULT_WIDTH;
+        this.height = DEFAULT_HEIGHT;
+    }
+
+    // Creates or resizes the drawing canvas.
+    createCanvas() {
+        if (!this.staticCanvas) {
+            this.staticCanvas = document.createElement('canvas');
+        }
+
+        this.staticCanvas.width = this.width;
+        this.staticCanvas.height = this.height;
+
+        this.staticContext = this.staticCanvas.getContext('2d');
+
+        return Boolean(this.staticContext);
+    }
+
+    // Draws one frame of black-and-white TV static.
+    drawStatic() {
+        if (
+            !this.staticCanvas ||
+            !this.staticContext ||
+            this.staticCanvas.width !== this.width ||
+            this.staticCanvas.height !== this.height
+        ) {
+            if (!this.createCanvas()) {
+                return false;
+            }
+        }
+
+        const context = this.staticContext;
+        const size = this.pixelSize;
+
+        context.fillStyle = '#000000';
+        context.fillRect(0, 0, this.width, this.height);
+
+        for (let y = 0; y < this.height; y += size) {
+            for (let x = 0; x < this.width; x += size) {
+                const isWhite = Math.random() * 100 < this.density;
+
+                context.fillStyle = isWhite
+                    ? '#FFFFFF'
+                    : '#000000';
+
+                context.fillRect(
+                    x,
+                    y,
+                    Math.min(size, this.width - x),
+                    Math.min(size, this.height - y)
+                );
+            }
+        }
+
+        return true;
+    }
+
+    // Converts a PNG data URL into bytes for Scratch storage.
     dataURLToBytes(dataURL) {
         const base64 = dataURL.split(',')[1];
         const binary = atob(base64);
@@ -208,21 +279,24 @@ class ExtensionBlocks {
         return bytes;
     }
 
-    createCostume() {
-        const target = this.getTarget();
-
-        if (!target) {
+    // Creates the static costume or updates the existing one.
+    createCostume(target) {
+        if (!target || target.isStage) {
             return false;
         }
 
         const storage = this.runtime.storage;
 
         if (!storage || typeof storage.createAsset !== 'function') {
-            console.error('Static Screen Generator: Scratch storage API unavailable.');
+            console.error(
+                'Static Screen Generator: Scratch storage API unavailable.'
+            );
             return false;
         }
 
-        this.drawStatic();
+        if (!this.drawStatic()) {
+            return false;
+        }
 
         const dataURL = this.staticCanvas.toDataURL('image/png');
         const bytes = this.dataURLToBytes(dataURL);
@@ -250,17 +324,27 @@ class ExtensionBlocks {
             this.originalCostumeIndex = target.currentCostume;
 
             costumes.push(costume);
+
             this.staticCostumeIndex = costumes.length - 1;
         } else {
+            if (this.staticCostumeIndex >= costumes.length) {
+                console.error(
+                    'Static Screen Generator: Static costume no longer exists.'
+                );
+                return false;
+            }
+
             costumes[this.staticCostumeIndex] = costume;
         }
 
         target.setCostume(this.staticCostumeIndex);
+
         this.runtime.emit('TARGETS_UPDATE');
 
         return true;
     }
 
+    // Starts the animation.
     startStatic() {
         const target = this.getTarget();
 
@@ -268,34 +352,50 @@ class ExtensionBlocks {
             return;
         }
 
-        if (this.targetId !== target.id) {
-            this.stopStatic();
+        // Remove the previous generated costume if another sprite is selected.
+        if (this.targetId && this.targetId !== target.id) {
+            this.restoreCostume();
+        }
 
+        // Remember the sprite being animated.
+        if (this.targetId !== target.id) {
             this.targetId = target.id;
             this.staticCostumeIndex = -1;
             this.originalCostumeIndex = target.currentCostume;
         }
 
+        // Create the first frame.
         if (this.staticCostumeIndex < 0) {
-            this.createCostume();
+            if (!this.createCostume(target)) {
+                return;
+            }
         }
 
-        if (this.timer !== null) {
-            clearInterval(this.timer);
+        this.stopStatic();
+        this.startTimer();
+    }
+
+    // Starts the repeating animation timer.
+    startTimer() {
+        if (!this.targetId) {
+            return;
         }
+
+        this.stopStatic();
 
         this.timer = setInterval(() => {
-            const currentTarget = this.runtime.getTargetById(this.targetId);
+            const target = this.getAnimatedTarget();
 
-            if (!currentTarget || currentTarget.isStage) {
+            if (!target) {
                 this.stopStatic();
                 return;
             }
 
-            this.createCostume();
+            this.createCostume(target);
         }, this.speed);
     }
 
+    // Stops the animation but leaves the last static frame visible.
     stopStatic() {
         if (this.timer !== null) {
             clearInterval(this.timer);
@@ -303,31 +403,37 @@ class ExtensionBlocks {
         }
     }
 
+    // Removes the generated costume and restores the original costume.
     restoreCostume() {
         this.stopStatic();
 
-        const target = this.targetId
-            ? this.runtime.getTargetById(this.targetId)
-            : this.getTarget();
+        const target = this.getAnimatedTarget() || this.getTarget();
 
         if (!target || target.isStage) {
             return;
         }
 
+        const costumes = target.sprite.costumes;
+
+        // Restore the original costume before removing the generated one.
         if (
             this.originalCostumeIndex >= 0 &&
-            this.originalCostumeIndex < target.sprite.costumes.length
+            this.originalCostumeIndex < costumes.length
         ) {
             target.setCostume(this.originalCostumeIndex);
         }
 
-        if (this.staticCostumeIndex >= 0) {
-            target.sprite.costumes.splice(this.staticCostumeIndex, 1);
+        // Remove only the costume generated by this extension.
+        if (
+            this.staticCostumeIndex >= 0 &&
+            this.staticCostumeIndex < costumes.length
+        ) {
+            costumes.splice(this.staticCostumeIndex, 1);
 
-            if (target.currentCostume >= target.sprite.costumes.length) {
-                target.setCostume(
-                    Math.max(0, target.sprite.costumes.length - 1)
-                );
+            if (costumes.length > 0) {
+                if (target.currentCostume >= costumes.length) {
+                    target.setCostume(costumes.length - 1);
+                }
             }
 
             this.runtime.emit('TARGETS_UPDATE');
@@ -336,6 +442,7 @@ class ExtensionBlocks {
         this.staticCostumeIndex = -1;
         this.originalCostumeIndex = -1;
         this.targetId = null;
+
         this.staticCanvas = null;
         this.staticContext = null;
     }
@@ -344,12 +451,20 @@ class ExtensionBlocks {
 const entry = {
     name: EXTENSION_NAME,
     extensionId: EXTENSION_ID,
-    extensionURL: 'https://example.com/staticscreengenerator.mjs',
-    collaborator: 'OpenAI',
+    extensionURL: EXTENSION_URL,
+
+    collaborator: 'i-do-code-alot',
+
     iconURL: '',
     insetIconURL: '',
+
     description: 'Generate adjustable black-and-white TV static on one sprite.',
-    tags: ['graphics', 'costume'],
+
+    tags: [
+        'graphics',
+        'costume'
+    ],
+
     featured: false,
     disabled: false,
     bluetoothRequired: false,
